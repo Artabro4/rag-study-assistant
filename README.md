@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# RAG Study Assistant
 
-## Getting Started
+Asistente de estudio que responde preguntas sobre tus propios apuntes (PDF), citando siempre el fragmento exacto de donde salió cada respuesta. Genera además quizzes de autoevaluación a partir del mismo contenido.
 
-First, run the development server:
+Construido como proyecto de aprendizaje para entender de forma práctica cómo funciona un sistema RAG (Retrieval-Augmented Generation) de principio a fin, sin frameworks intermedios que oculten la lógica.
 
+## Qué hace
+
+- **Sube un PDF** y lo divide en fragmentos (chunks) con overlap para no perder contexto entre ellos.
+- **Genera embeddings** de cada fragmento y los guarda en una base de datos vectorial.
+- **Responde preguntas** buscando primero los fragmentos más relevantes por similitud semántica, y generando la respuesta únicamente a partir de ese contexto — citando la fuente exacta y el porcentaje de similitud de cada una.
+- **Genera quizzes** de opción múltiple a partir de un documento archivado, con explicaciones que citan el fragmento de origen.
+- **Filtra la búsqueda** a un solo documento cuando se necesita evitar que se mezcle contenido de distintas asignaturas.
+- **Mantiene historial de conversación**, permitiendo preguntas de seguimiento.
+
+## Arquitectura
+
+El sistema opera en dos fases, como cualquier RAG:
+
+**Preparación del documento**
+**Respuesta a preguntas**
+## Stack
+
+- **Frontend/Backend**: Next.js 16 (App Router) + TypeScript
+- **Base de datos**: Supabase (Postgres) con la extensión `pgvector`
+- **Embeddings y generación**: API de Gemini (`gemini-embedding-001` y `gemini-2.5-flash`)
+- **Extracción de PDF**: `pdf-parse`
+- **Estilos**: Tailwind CSS v4
+
+Todo el proyecto corre en los tiers gratuitos de cada servicio — coste total: $0.
+
+## Correrlo en local
+
+1. Clona el repositorio e instala las dependencias:
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+   npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+2. Crea un archivo `.env.local` en la raíz con estas variables:
+3. En Supabase, activa la extensión `pgvector` y crea la tabla `chunks` junto con la función `match_chunks` (ver `/lib` para la estructura de datos esperada).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+4. Arranca el servidor:
+```bash
+   npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Estado del proyecto
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Proyecto personal en desarrollo activo, construido como primer paso de un roadmap de portfolio técnico orientado a IA aplicada.
