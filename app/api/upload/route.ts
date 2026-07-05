@@ -12,6 +12,13 @@ export async function POST(request: NextRequest) {
     if (!file) {
       return NextResponse.json({ error: 'No se recibió ningún archivo' }, { status: 400 });
     }
+if (file.type !== 'application/pdf') {
+      return NextResponse.json({ error: 'El archivo debe ser un PDF.' }, { status: 400 });
+    }
+
+    if (file.size > 20 * 1024 * 1024) {
+      return NextResponse.json({ error: 'El PDF es demasiado grande (máximo 20 MB).' }, { status: 400 });
+    }
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
@@ -53,6 +60,19 @@ documentName: file.name,
     });
   } catch (error) {
     console.error('Error procesando el PDF:', error);
-    return NextResponse.json({ error: 'Error al procesar el PDF' }, { status: 500 });
+
+    const message = error instanceof Error ? error.message : '';
+
+    if (message.includes('Invalid PDF') || message.includes('bad XRef')) {
+      return NextResponse.json(
+        { error: 'El archivo parece estar dañado o no es un PDF válido. Prueba con otro archivo.' },
+        { status: 400 }
+      );
+    }
+
+    return NextResponse.json(
+      { error: 'No se pudo procesar el documento. Inténtalo de nuevo en unos segundos.' },
+      { status: 500 }
+    );
   }
 }

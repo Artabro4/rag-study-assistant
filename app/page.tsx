@@ -1,12 +1,19 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import ReactMarkdown from 'react-markdown';
 
 interface Source {
   document: string;
   chunkIndex: number;
   similarity: number;
   preview: string;
+}
+
+interface Message {
+  role: 'user' | 'assistant';
+  content: string;
+  sources?: Source[];
 }
 
 interface QuizQuestion {
@@ -17,22 +24,69 @@ interface QuizQuestion {
   explanation: string;
 }
 
+interface DocumentInfo {
+  name: string;
+  chunkCount: number;
+}
+
 export default function Home() {
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState<string>('');
   const [loading, setLoading] = useState(false);
-  const [lastDocument, setLastDocument] = useState<string>('');
+
+  const [documents, setDocuments] = useState<DocumentInfo[]>([]);
+  const [selectedDocument, setSelectedDocument] = useState<string>('');
 
   const [question, setQuestion] = useState('');
-  const [answer, setAnswer] = useState('');
-  const [sources, setSources] = useState<Source[]>([]);
-  const [askingLoading, setAskingLoading] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([]);
+const [askingLoading, setAskingLoading] = useState(false);
+  const [scopeSearch, setScopeSearch] = useState(false);
 
   const [quiz, setQuiz] = useState<QuizQuestion[]>([]);
   const [quizLoading, setQuizLoading] = useState(false);
   const [currentQ, setCurrentQ] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [score, setScore] = useState(0);
+
+  async function fetchDocuments() {
+    try {
+      const response = await fetch('/api/documents');
+      const data = await response.json();
+      if (response.ok) {
+        setDocuments(data.documents);
+        if (data.documents.length > 0 && !selectedDocument) {
+          setSelectedDocument(data.documents[0].name);
+        }
+      }
+    } catch (error) {
+      console.error('Error cargando documentos:', error);
+    }
+  }
+
+async function handleDeleteDocument(documentName: string) {
+    const confirmed = window.confirm(`Borrar "${documentName}" y todos sus fragmentos?`);
+    if (!confirmed) return;
+
+    try {
+      const response = await fetch('/api/documents', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ documentName }),
+      });
+      if (response.ok) {
+        if (selectedDocument === documentName) {
+          setSelectedDocument('');
+        }
+        await fetchDocuments();
+      }
+    } catch (error) {
+      console.error('Error borrando documento:', error);
+    }
+  }
+
+  useEffect(() => {
+    fetchDocuments();
+  }, []);
 
   async function handleUpload() {
     if (!file) {
@@ -48,7 +102,8 @@ export default function Home() {
       const data = await response.json();
       if (response.ok) {
         setStatus(`Archivado: ${data.totalChunks} fragmentos indexados.`);
-        setLastDocument(data.documentName);
+        setSelectedDocument(data.documentName);
+        await fetchDocuments();
       } else {
         setStatus(`Error: ${data.error}`);
       }
@@ -61,32 +116,49 @@ export default function Home() {
 
   async function handleAsk() {
     if (!question.trim()) return;
+
+    const userMessage: Message = { role: 'user', content: question };
+    const historyForApi = messages.map((m) => ({ role: m.role, content: m.content }));
+
+    setMessages((prev) => [...prev, userMessage]);
+    setQuestion('');
     setAskingLoading(true);
-    setAnswer('');
-    setSources([]);
+
     try {
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({
+          question: userMessage.content,
+          history: historyForApi,
+          scopeToDocument: scopeSearch ? selectedDocument : null,
+        }),
       });
       const data = await response.json();
       if (response.ok) {
-        setAnswer(data.answer);
-        setSources(data.sources || []);
+        setMessages((prev) => [
+          ...prev,
+          { role: 'assistant', content: data.answer, sources: data.sources || [] },
+        ]);
       } else {
-        setAnswer(`Error: ${data.error}`);
+        setMessages((prev) => [
+          ...prev,
+          { role: 'assistant', content: `Error: ${data.error}` },
+        ]);
       }
     } catch (error) {
-      setAnswer('Error de conexion con el servidor.');
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', content: 'Error de conexion con el servidor.' },
+      ]);
     } finally {
       setAskingLoading(false);
     }
   }
 
   async function handleGenerateQuiz() {
-    if (!lastDocument) {
-      setStatus('Primero archiva un documento para poder generar un quiz.');
+    if (!selectedDocument) {
+      setStatus('Selecciona un documento de la lista para generar un quiz.');
       return;
     }
     setQuizLoading(true);
@@ -98,7 +170,7 @@ export default function Home() {
       const response = await fetch('/api/quiz', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ documentName: lastDocument }),
+        body: JSON.stringify({ documentName: selectedDocument }),
       });
       const data = await response.json();
       if (response.ok) {
@@ -156,29 +228,74 @@ export default function Home() {
                 file:bg-paper file:text-ink file:font-mono file:text-xs
                 file:cursor-pointer hover:file:bg-border"
             />
-            <div className="flex gap-3">
-              <button
-                onClick={handleUpload}
-                disabled={loading}
-                className="bg-ink text-paper font-mono text-xs uppercase tracking-wide
-                  px-4 py-2 rounded-sm hover:bg-line transition-colors disabled:opacity-50"
+            <button
+              onClick={handleUpload}
+              disabled={loading}
+              className="bg-ink text-paper font-mono text-xs uppercase tracking-wide
+                px-4 py-2 rounded-sm hover:bg-line transition-colors disabled:opacity-50"
+            >
+              {loading ? 'Procesando...' : 'Archivar documento'}
+            </button>
+           {status && (
+              <p
+                className={`font-mono text-xs mt-4 border-t border-border pt-3 ${
+                  status.startsWith('Error') ? 'text-wrong' : 'text-muted'
+                }`}
               >
-                {loading ? 'Procesando...' : 'Archivar documento'}
-              </button>
-              <button
-                onClick={handleGenerateQuiz}
-                disabled={quizLoading || !lastDocument}
-                className="bg-highlight text-ink font-mono text-xs uppercase tracking-wide
-                  px-4 py-2 rounded-sm hover:brightness-95 transition disabled:opacity-40"
-              >
-                {quizLoading ? 'Generando...' : 'Generar quiz'}
-              </button>
-            </div>
-            {status && (
-              <p className="font-mono text-xs text-muted mt-4 border-t border-border pt-3">
                 {status}
               </p>
             )}
+          </div>
+        </div>
+
+        {/* Tarjeta: catalogo */}
+        <div className="relative mb-10">
+          <div className="absolute -top-3 left-6 bg-ink text-paper font-mono text-xs px-3 py-1 rounded-t-sm">
+            catálogo
+          </div>
+          <div className="bg-card border border-border rounded-sm p-6 pt-8 shadow-[3px_3px_0_var(--border)]">
+            {documents.length === 0 ? (
+              <p className="font-mono text-xs text-muted">
+                Aun no hay documentos archivados.
+              </p>
+            ) : (
+              <div className="space-y-2 mb-4">
+                {documents.map((doc) => (
+                  <div
+                    key={doc.name}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-sm border transition-colors
+                      ${selectedDocument === doc.name
+                        ? 'border-line bg-paper'
+                        : 'border-border bg-card hover:border-line'}`}
+                  >
+                    <button
+                      onClick={() => setSelectedDocument(doc.name)}
+                      className="flex-1 text-left flex items-center justify-between min-w-0"
+                    >
+                      <span className="text-sm text-ink truncate pr-2">{doc.name}</span>
+                      <span className="font-mono text-[11px] text-muted whitespace-nowrap">
+                        {doc.chunkCount} frag.
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => handleDeleteDocument(doc.name)}
+                      className="font-mono text-xs text-muted hover:text-wrong px-2 shrink-0"
+                      title="Borrar documento"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button
+              onClick={handleGenerateQuiz}
+              disabled={quizLoading || !selectedDocument}
+              className="bg-highlight text-ink font-mono text-xs uppercase tracking-wide
+                px-4 py-2 rounded-sm hover:brightness-95 transition disabled:opacity-40"
+            >
+              {quizLoading ? 'Generando...' : 'Generar quiz del seleccionado'}
+            </button>
           </div>
         </div>
 
@@ -224,9 +341,9 @@ export default function Home() {
                       <p className="font-mono text-[11px] text-muted mb-1">
                         frag. {quiz[currentQ].sourceFragment}
                       </p>
-                      <p className="text-sm text-ink/80 leading-snug">
-                        {quiz[currentQ].explanation}
-                      </p>
+                      <div className="text-sm text-ink/80 leading-snug prose-sm [&_ul]:list-disc [&_ul]:pl-5 [&_strong]:font-semibold">
+                        <ReactMarkdown>{quiz[currentQ].explanation}</ReactMarkdown>
+                      </div>
                     </div>
                   )}
 
@@ -259,12 +376,66 @@ export default function Home() {
           </div>
         )}
 
-        {/* Tarjeta: preguntas */}
+        {/* Tarjeta: conversacion */}
         <div className="relative mb-10">
           <div className="absolute -top-3 left-6 bg-highlight text-ink font-mono text-xs px-3 py-1 rounded-t-sm">
             consulta
           </div>
           <div className="bg-card border border-border rounded-sm p-6 pt-8 shadow-[3px_3px_0_var(--border)]">
+            {messages.length > 0 && (
+              <div className="space-y-5 mb-6">
+                {messages.map((msg, i) => (
+                  <div key={i}>
+                    {msg.role === 'user' ? (
+                      <p className="font-mono text-[11px] text-muted mb-1">tu preguntaste</p>
+                    ) : (
+                      <p className="font-mono text-[11px] text-muted mb-1">respuesta</p>
+                    )}
+                    <div
+                      className={
+                        msg.role === 'user'
+                          ? 'text-sm text-ink font-medium'
+                          : 'text-sm text-ink leading-relaxed border-l-2 border-highlight pl-4 prose-sm [&_ul]:list-disc [&_ul]:pl-5 [&_strong]:font-semibold [&_p]:mb-2'
+                      }
+                    >
+                      <ReactMarkdown>{msg.content}</ReactMarkdown>
+                    </div>
+
+                    {msg.sources && msg.sources.length > 0 && (
+                      <div className="mt-3 space-y-2 pl-4">
+                        {msg.sources.map((source, j) => (
+                          <div key={j} className="relative bg-paper border border-border rounded-sm pl-5 pr-3 py-2">
+                            <div className="absolute left-0 top-0 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card border border-border" />
+                            <div className="absolute left-0 bottom-0 h-2.5 w-2.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-card border border-border" />
+                            <div className="absolute -right-2 -top-2 rotate-6 bg-card border-2 border-ink rounded-sm px-1.5 py-0.5">
+                              <span className="font-mono text-[9px] font-medium text-ink">
+                                {(source.similarity * 100).toFixed(0)}%
+                              </span>
+                            </div>
+                            <p className="font-mono text-[10px] text-muted">
+                              {source.document} · frag. {source.chunkIndex}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+{selectedDocument && (
+              <label className="flex items-center gap-2 mb-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={scopeSearch}
+                  onChange={(e) => setScopeSearch(e.target.checked)}
+                  className="accent-line"
+                />
+                <span className="font-mono text-[11px] text-muted">
+                  Buscar solo en &quot;{selectedDocument}&quot;
+                </span>
+              </label>
+            )}
             <input
               type="text"
               value={question}
@@ -282,42 +453,8 @@ export default function Home() {
             >
               {askingLoading ? 'Buscando...' : 'Preguntar'}
             </button>
-
-            {answer && (
-              <div className="mt-6 border-l-2 border-highlight pl-4">
-                <p className="font-mono text-xs uppercase tracking-widest text-muted mb-2">
-                  Respuesta
-                </p>
-                <p className="text-sm text-ink leading-relaxed">{answer}</p>
-              </div>
-            )}
           </div>
         </div>
-
-        {sources.length > 0 && (
-          <div>
-            <p className="font-mono text-xs uppercase tracking-widest text-muted mb-4">
-              Resguardos citados
-            </p>
-            <div className="space-y-4">
-              {sources.map((source, i) => (
-                <div key={i} className="relative bg-card border border-border rounded-sm pl-6 pr-4 py-4">
-                  <div className="absolute left-0 top-0 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-paper border border-border" />
-                  <div className="absolute left-0 bottom-0 h-3 w-3 -translate-x-1/2 translate-y-1/2 rounded-full bg-paper border border-border" />
-                  <div className="absolute -right-2 -top-2 rotate-6 bg-card border-2 border-ink rounded-sm px-2 py-0.5">
-                    <span className="font-mono text-[10px] font-medium text-ink">
-                      {(source.similarity * 100).toFixed(0)}%
-                    </span>
-                  </div>
-                  <p className="font-mono text-[11px] text-muted mb-1">
-                    N.º {String(i + 1).padStart(2, '0')} · {source.document} · frag. {source.chunkIndex}
-                  </p>
-                  <p className="text-sm text-ink/80 leading-snug">{source.preview}...</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </main>
   );
