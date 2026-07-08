@@ -4,6 +4,8 @@ import { chunkText } from '@/lib/chunking';
 import { generateEmbedding } from '@/lib/embeddings';
 import { supabase } from '@/lib/supabase';
 
+export const runtime = 'nodejs';
+
 export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
