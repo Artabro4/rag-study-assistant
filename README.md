@@ -1,5 +1,7 @@
 # RAG Study Assistant
 
+🔗 **Demo:** [rag-study-assistant-eight.vercel.app](https://rag-study-assistant-eight.vercel.app)
+
 Asistente de estudio que responde preguntas sobre tus propios apuntes (PDF), citando siempre el fragmento exacto de donde salió cada respuesta. Genera además quizzes de autoevaluación a partir del mismo contenido.
 
 Construido como proyecto de aprendizaje para entender de forma práctica cómo funciona un sistema RAG (Retrieval-Augmented Generation) de principio a fin, sin frameworks intermedios que oculten la lógica.
@@ -17,8 +19,30 @@ Construido como proyecto de aprendizaje para entender de forma práctica cómo f
 
 El sistema opera en dos fases, como cualquier RAG:
 
-**Preparación del documento**
-**Respuesta a preguntas**
+**1. Preparación del documento**
+
+```
+PDF ──► pdf-parse ──► chunks (500 palabras, overlap 50)
+                          │
+                          ▼
+            gemini-embedding-001 (768 dim)
+                          │
+                          ▼
+              Supabase · tabla chunks (pgvector)
+```
+
+**2. Respuesta a preguntas**
+
+```
+Pregunta ──► embedding ──► match_chunks (top 5, similitud ≥ 0.5)
+                                   │
+                                   ▼
+           gemini-2.5-flash responde SOLO con ese contexto
+                                   │
+                                   ▼
+          Respuesta + fuentes (documento, chunk, % similitud)
+```
+
 ## Stack
 
 - **Frontend/Backend**: Next.js 16 (App Router) + TypeScript
@@ -37,7 +61,41 @@ Todo el proyecto corre en los tiers gratuitos de cada servicio — coste total: 
 ```
 
 2. Crea un archivo `.env.local` en la raíz con estas variables:
-3. En Supabase, activa la extensión `pgvector` y crea la tabla `chunks` junto con la función `match_chunks` (ver `/lib` para la estructura de datos esperada).
+```bash
+   NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
+   SUPABASE_SECRET_KEY=tu_clave_secreta_de_supabase
+   GEMINI_API_KEY=tu_api_key_de_gemini
+```
+
+3. En Supabase (SQL Editor), activa `pgvector` y crea la tabla y la función de búsqueda:
+```sql
+   create extension if not exists vector;
+
+   create table chunks (
+     id bigserial primary key,
+     document_name text not null,
+     chunk_index int not null,
+     content text not null,
+     embedding vector(768)
+   );
+
+   create or replace function match_chunks (
+     query_embedding vector(768),
+     match_threshold float,
+     match_count int,
+     filter_document text default null
+   )
+   returns table (document_name text, chunk_index int, content text, similarity float)
+   language sql stable as $$
+     select document_name, chunk_index, content,
+            1 - (embedding <=> query_embedding) as similarity
+     from chunks
+     where 1 - (embedding <=> query_embedding) > match_threshold
+       and (filter_document is null or document_name = filter_document)
+     order by embedding <=> query_embedding
+     limit match_count;
+   $$;
+```
 
 4. Arranca el servidor:
 ```bash
